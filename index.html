@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Deal Intelligence Command Center — Guided Wizard</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Arial, sans-serif; margin: 18px; }
+  h1 { margin: 0 0 6px 0; }
+  .muted { color:#666; font-size: 13px; }
+  .bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  .pill { display:inline-block; padding: 6px 10px; border-radius: 999px; background:#f1f5ff; border:1px solid #c8d6ff; }
+  .grid { display:grid; grid-template-columns: 1.1fr 0.9fr; gap: 14px; margin-top: 14px; }
+  .card { border: 1px solid #ddd; border-radius: 12px; padding: 12px; }
+  label { font-size: 12px; color:#333; display:block; margin-top: 10px; }
+  input, select, textarea { width: 100%; padding: 9px; border: 1px solid #ccc; border-radius: 10px; }
+  textarea { min-height: 86px; }
+  .row { display:flex; gap:10px; }
+  .row > div { flex: 1; }
+  button { padding: 10px 12px; border: 1px solid #999; background: #f7f7f7; border-radius: 10px; cursor: pointer; }
+  button:hover { background:#eee; }
+  button.primary { background:#1f4e79; color:white; border-color:#1f4e79; }
+  button.primary:hover { background:#163a5a; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top: 10px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
+  .progress { height: 10px; background:#eee; border-radius:999px; overflow:hidden; }
+  .progress > div { height:100%; width:0%; background:#1f4e79; }
+  .big { font-size: 18px; font-weight: 800; }
+  .q { font-size: 16px; font-weight: 700; margin-top: 6px; }
+  .hint { font-size: 13px; color:#555; margin-top: 6px; }
+  .divider { height:1px; background:#eee; margin: 10px 0; }
+</style>
+</head>
+<body>
+<h1>Deal Intelligence Command Center — Guided Wizard</h1>
+<div class="muted">Step-by-step qualifier + live scoring. Choose Buyer or Seller, then click Start. Save locally and export CSV.</div>
+
+<div class="bar">
+  <span class="pill">Score: <b id="score">0</b>/10</span>
+  <span class="pill">Risk: <b id="risk">—</b></span>
+  <span class="pill">Step: <b id="stepLabel">—</b></span>
+  <span class="pill">Next Best Step: <b id="nextBest">—</b></span>
+</div>
+<div class="progress" style="margin-top:10px;"><div id="prog"></div></div>
+
+<div class="grid">
+  <div class="card">
+    <div class="big">Setup</div>
+    <div class="row" style="margin-top:8px;">
+      <div>
+        <label>Mode</label>
+        <select id="mode">
+          <option value="buyer">Buyer Qualification</option>
+          <option value="seller">Seller Qualification</option>
+        </select>
+      </div>
+      <div>
+        <label>Deal Name (internal)</label>
+        <input id="dealName" placeholder="e.g., Egypt Sunflower 25k MT"/>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="big">Current Question</div>
+    <div class="q" id="ask">Choose Buyer or Seller, then click Start.</div>
+    <div class="hint" id="hint"></div>
+
+    <label id="fieldLabel">Response</label>
+    <div id="field"></div>
+
+    <div class="actions">
+      <button id="backBtn">Back</button>
+      <button class="primary" id="nextBtn">Next</button>
+      <button id="startBtn">Start</button>
+      <button id="finishBtn">Finish</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="big">Fast Response Buttons (Context)</div>
+    <div class="muted">Click to populate a recommended line to say next.</div>
+    <div class="actions" id="quickBtns"></div>
+
+    <label>Recommended Line (copy/paste)</label>
+    <textarea id="scriptOut"></textarea>
+    <div class="actions">
+      <button id="copyBtn">Copy</button>
+      <button id="clearBtn">Clear</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="big">Live Notes + Log</div>
+    <div class="muted">Everything is stored locally in your browser (offline). Export anytime.</div>
+
+    <label>Notes</label>
+    <textarea id="notes" placeholder="Notes…"></textarea>
+
+    <div class="actions">
+      <button id="saveBtn">Save Entry</button>
+      <button id="exportBtn">Export CSV</button>
+      <button id="wipeBtn">Wipe Log</button>
+    </div>
+
+    <div class="divider"></div>
+    <div class="big">Responses Collected</div>
+    <div class="mono" id="collected" style="padding:10px; border:1px solid #eee; border-radius:10px; min-height:120px;"></div>
+
+    <div class="divider"></div>
+    <div class="big">Saved Log</div>
+    <div class="mono" id="log" style="max-height:260px; overflow:auto; padding:10px; border:1px solid #eee; border-radius:10px;"></div>
+  </div>
+</div>
+
+<script>
+const BUYER_Q = [{"id": "registered_company_name", "label": "Registered Company Name", "type": "text", "required": true, "ask": "What\u2019s the full registered name of your company?"}, {"id": "country_registration_address", "label": "Country of Registration & Business Address", "type": "textarea", "required": true, "ask": "Which country is the company registered in, and what\u2019s the primary business address?"}, {"id": "company_website", "label": "Company Website", "type": "text", "required": false, "ask": "Do you have a company website I can note?"}, {"id": "year_established", "label": "Year Established", "type": "number", "required": false, "ask": "About what year was the company established?"}, {"id": "entity_type", "label": "Type of Entity", "type": "select", "options": ["LLC", "Corporation", "Partnership", "Other"], "required": false, "ask": "What type of entity is it\u2014LLC, corporation, partnership, or other?"}, {"id": "key_contact", "label": "Key Contact Person (Name/Position/Direct Details)", "type": "textarea", "required": true, "ask": "Can you confirm your full name, position, and best direct contact details?"}, {"id": "core_business_activity", "label": "Core Business Activity", "type": "textarea", "required": true, "ask": "What\u2019s your company\u2019s core business activity?"}, {"id": "buyer_role", "label": "Are you an end buyer, distributor, trader, or agent?", "type": "select", "options": ["End Buyer", "Distributor", "Trader", "Agent/Mandate"], "required": true, "ask": "For this transaction, are you the end buyer, distributor, trader, or agent/mandate?"}, {"id": "licenses", "label": "Import/Export Licenses Relevant?", "type": "select", "options": ["Yes", "No", "Not sure"], "required": true, "ask": "Do you currently have import/export licenses relevant to this product?"}, {"id": "products_of_interest", "label": "Product(s) of Interest", "type": "textarea", "required": true, "ask": "Which product or products are you sourcing right now?"}, {"id": "specifications", "label": "Specifications (grade/quality/standards)", "type": "textarea", "required": true, "ask": "What specifications, grade, quality, or standards are required?"}, {"id": "quantity_required", "label": "Quantity Required", "type": "number", "required": true, "ask": "What quantity are you looking to purchase?"}, {"id": "quantity_unit", "label": "Quantity Unit", "type": "select", "options": ["MT", "40ft containers"], "required": true, "ask": "Is that in metric tons or 40ft containers?"}, {"id": "packaging", "label": "Preferred Packaging", "type": "select", "options": ["Bulk", "Flexitank", "Bottled", "Bagged", "Other"], "required": true, "ask": "What packaging format do you prefer\u2014bulk, flexitank, bottled, bagged, etc.?"}, {"id": "delivery_terms", "label": "Delivery Terms Requested", "type": "select", "options": ["FOB", "CIF", "CFR", "Other"], "required": true, "ask": "Which delivery terms are you targeting\u2014FOB, CIF, CFR, etc.?"}, {"id": "destination_ports", "label": "Destination Port(s)", "type": "textarea", "required": true, "ask": "Which destination port(s) should we quote?"}, {"id": "delivery_timeline", "label": "Required Delivery Timeline", "type": "select", "options": ["Immediate", "Within 30 days", "Within 60 days", "Within 90 days", "Long-term contract"], "required": true, "ask": "What delivery timeline are you working toward\u2014immediate, 30/60/90 days, or a long-term contract?"}, {"id": "target_price", "label": "Target Price Range (USD/MT)", "type": "text", "required": true, "ask": "To keep pricing aligned\u2014what target price range per MT are you working with?"}, {"id": "payment_instruments", "label": "Payment Instruments Available", "type": "select", "options": ["LC", "DLC", "SBLC", "TT", "Other"], "required": true, "ask": "What payment instruments can your company provide\u2014LC, DLC, SBLC, TT, etc.?"}, {"id": "open_to_guarantees", "label": "Open to performance bond/escrow/financial guarantees?", "type": "select", "options": ["Yes", "No", "Depends"], "required": true, "ask": "If required, are you open to performance bond, escrow, or financial guarantees?"}, {"id": "prior_imports", "label": "Previously imported this product?", "type": "select", "options": ["Yes", "No"], "required": true, "ask": "Has your company previously executed imports of this product?"}, {"id": "past_transaction_details", "label": "Past Transaction Details (product/volume/origin)", "type": "textarea", "required": false, "ask": "If yes, can you share past transaction details (product, volume, country of origin)?"}, {"id": "trade_finance_assistance", "label": "Require trade finance assistance?", "type": "select", "options": ["Yes", "No", "Maybe"], "required": true, "ask": "Do you require trade finance assistance (LC issuance, SBLC/DLC, payment guarantees)?"}, {"id": "preferred_bank_name", "label": "Preferred Banking Partner (Bank Name)", "type": "text", "required": true, "ask": "Do you have a preferred banking partner? What\u2019s the bank name?"}, {"id": "preferred_bank_location", "label": "Preferred Banking Partner (Location)", "type": "text", "required": false, "ask": "Where is that bank located (city/country)?"}, {"id": "docs_available", "label": "Can provide Company Profile / CIS / BCL/POF upon request?", "type": "select", "options": ["Yes", "No", "Upon request"], "required": true, "ask": "If requested, can you provide a company profile, buyer CIS, and BCL/POF?"}, {"id": "loi_icpo_ready", "label": "Ready to issue LOI or ICPO once terms agreed?", "type": "select", "options": ["Yes", "No"], "required": true, "ask": "Once terms are agreed, are you ready to issue an LOI or ICPO?"}, {"id": "spot_or_long_term", "label": "Long-term contracts or spot only?", "type": "select", "options": ["Spot only", "Long-term only", "Both"], "required": true, "ask": "Is your company open to long-term supply contracts, or only spot transactions?"}, {"id": "mandate_or_direct", "label": "Mandate/Representative or direct communication?", "type": "select", "options": ["Direct to me", "We have a mandate/rep"], "required": true, "ask": "Should all communication go directly to you, or do you have a designated mandate/representative?"}, {"id": "country_compliance", "label": "Compliance/Regulatory Requirements", "type": "textarea", "required": false, "ask": "Are there any specific compliance or regulatory requirements in your country for this product?"}, {"id": "other_commodities", "label": "Other Commodities Buying/Selling", "type": "textarea", "required": false, "ask": "Before we wrap up\u2014what other commodities are you regularly buying or selling?"}];
+const SELLER_Q = [{"id": "seller_company_name", "label": "Company Name", "type": "text", "required": true, "ask": "What\u2019s the full registered name of your company?"}, {"id": "seller_country_address", "label": "Country & Business Address", "type": "textarea", "required": true, "ask": "Which country are you operating from, and what\u2019s your business address?"}, {"id": "seller_website", "label": "Website", "type": "text", "required": false, "ask": "Do you have a website or company profile link?"}, {"id": "seller_type", "label": "Seller Type", "type": "select", "options": ["Direct Manufacturer", "Wholesaler", "Distributor", "Broker/Intermediary", "Other"], "required": true, "ask": "Help me understand\u2014are you a direct manufacturer, wholesaler, distributor, or broker/intermediary?"}, {"id": "products", "label": "Products Offered", "type": "textarea", "required": true, "ask": "What products do you offer right now?"}, {"id": "specs_supported", "label": "Specifications / Standards Supported", "type": "textarea", "required": true, "ask": "What specs, grades, or standards can you consistently meet?"}, {"id": "capacity", "label": "Production / Supply Capacity (daily/weekly/monthly)", "type": "textarea", "required": true, "ask": "What is your production or supply capacity (daily/weekly/monthly)?"}, {"id": "moq_maxq", "label": "MOQ and MAXQ", "type": "textarea", "required": true, "ask": "What are your MOQ and MAXQ (minimum and maximum order quantities)?"}, {"id": "packaging_options", "label": "Packaging Options", "type": "select", "options": ["Bulk", "Flexitank", "Bottled", "Bagged", "Other"], "required": true, "ask": "What packaging options can you provide?"}, {"id": "incoterms", "label": "Delivery Terms Offered", "type": "select", "options": ["FOB", "CIF", "CFR", "Other"], "required": true, "ask": "Which delivery terms can you offer\u2014FOB, CIF, CFR, etc.?"}, {"id": "lead_time", "label": "Typical Lead Time", "type": "select", "options": ["Immediate", "15-30 days", "30-60 days", "60-90 days", "Other"], "required": true, "ask": "What\u2019s your typical lead time from contract to shipment?"}, {"id": "inspection", "label": "Inspection Allowed", "type": "select", "options": ["Yes", "No", "Case-by-case"], "required": true, "ask": "Are factory visits or third-party inspections allowed (SGS/BV), if required?"}, {"id": "certs", "label": "Certifications / Documentation", "type": "textarea", "required": false, "ask": "What certifications and documents can you provide (ISO/HACCP/COA, etc.)?"}, {"id": "export_markets", "label": "Export Markets / History", "type": "textarea", "required": true, "ask": "Which countries/markets have you exported to previously? Any recent shipment examples?"}, {"id": "payment_terms", "label": "Payment Terms Accepted", "type": "select", "options": ["LC", "SBLC", "DLC", "TT", "DP", "DA", "Other"], "required": true, "ask": "What payment terms do you accept (LC/SBLC/DLC/TT/DP/DA, etc.)?"}, {"id": "pg_no_advance", "label": "Accept instrument-backed deal with no advance payment (with performance guarantee/escrow)?", "type": "select", "options": ["Yes", "No", "Depends"], "required": true, "ask": "Do you accept instrument-backed structures with no advance payment, supported by performance guarantee/escrow if needed?"}, {"id": "pricing_guidance", "label": "Indicative Pricing Basis", "type": "textarea", "required": false, "ask": "What indicative pricing basis can you share (range, reference, or factors)?"}, {"id": "other_products", "label": "Other Products / Capabilities", "type": "textarea", "required": false, "ask": "What other products or capabilities should we know about?"}];
+
+let idx = -1;
+let answers = {};
+
+function getQuestions() {
+  return document.getElementById('mode').value === 'buyer' ? BUYER_Q : SELLER_Q;
+}
+function currentQ() {
+  const qs = getQuestions();
+  if (idx < 0 || idx >= qs.length) return null;
+  return qs[idx];
+}
+function ensureField(q) {
+  const fieldDiv = document.getElementById('field');
+  fieldDiv.innerHTML = "";
+  let el;
+  if (q.type === "select") {
+    el = document.createElement('select'); el.id = "resp";
+    const opt0 = document.createElement('option'); opt0.value = ""; opt0.textContent = "—";
+    el.appendChild(opt0);
+    (q.options||[]).forEach(o=>{
+      const op = document.createElement('option'); op.value = o; op.textContent = o;
+      el.appendChild(op);
+    });
+  } else if (q.type === "textarea") {
+    el = document.createElement('textarea'); el.id = "resp";
+  } else {
+    el = document.createElement('input'); el.id = "resp"; el.type = (q.type==="number") ? "number" : "text";
+  }
+  el.value = answers[q.id] || "";
+  el.addEventListener('input', ()=>{ answers[q.id] = el.value; updateAll(); });
+  el.addEventListener('change', ()=>{ answers[q.id] = el.value; updateAll(); });
+  fieldDiv.appendChild(el);
+  document.getElementById('fieldLabel').textContent = q.label || "Response";
+}
+function renderQ() {
+  const qs = getQuestions();
+  const q = currentQ();
+  if (!q) {
+    document.getElementById('ask').textContent = "Choose Buyer or Seller, then click Start.";
+    document.getElementById('hint').textContent = "";
+    document.getElementById('field').innerHTML = "";
+    document.getElementById('stepLabel').textContent = "—";
+    document.getElementById('prog').style.width = "0%";
+    renderCollected();
+    buildQuickBtns();
+    return;
+  }
+  document.getElementById('ask').textContent = q.ask || q.label;
+  document.getElementById('hint').textContent = q.required ? "Required" : "Optional";
+  document.getElementById('stepLabel').textContent = `${idx+1} / ${qs.length}`;
+  document.getElementById('prog').style.width = `${Math.round(((idx+1)/qs.length)*100)}%`;
+  ensureField(q);
+  renderCollected();
+  buildQuickBtns();
+}
+function scoreBuyer() {
+  let score = 0;
+  if ((answers['buyer_role']||"").trim()) score += 2; // role clarity
+  if ((answers['quantity_required']||"").toString().trim() && (answers['quantity_unit']||"").trim()) score += 2;
+  else if ((answers['quantity_required']||"").toString().trim()) score += 1;
+  if ((answers['payment_instruments']||"").trim()) score += 2;
+  if ((answers['preferred_bank_name']||"").trim()) score += 2;
+  else if ((answers['preferred_bank_location']||"").trim()) score += 1;
+  if ((answers['prior_imports']||"") === "Yes") {
+    if ((answers['past_transaction_details']||"").trim()) score += 2;
+    else score += 1;
+  }
+  return Math.min(score, 10);
+}
+function scoreSeller() {
+  let score = 0;
+  const st = (answers['seller_type']||"").trim();
+  if (st) score += (st === "Direct Manufacturer") ? 2 : 1;
+  const insp = (answers['inspection']||"").trim();
+  if (insp === "Yes") score += 2; else if (insp === "Case-by-case") score += 1;
+  const certs = (answers['certs']||"").trim();
+  if (certs) score += 2; else score += 0;
+  const cap = (answers['capacity']||"").trim();
+  const moq = (answers['moq_maxq']||"").trim();
+  if (cap && moq) score += 2; else if (cap || moq) score += 1;
+  const markets = (answers['export_markets']||"").trim();
+  const pay = (answers['payment_terms']||"").trim();
+  if (markets && pay) score += 2; else if (markets || pay) score += 1;
+  return Math.min(score, 10);
+}
+function riskFromScore(score) {
+  if (score >= 9) return "Strong / Verified";
+  if (score >= 6) return "Possible";
+  if (score >= 3) return "Risk";
+  return "Disengage";
+}
+function nextBest() {
+  const mode = document.getElementById('mode').value;
+  const score = mode === "buyer" ? scoreBuyer() : scoreSeller();
+  if (mode === "buyer") {
+    const loi = (answers['loi_icpo_ready']||"").trim();
+    const bank = (answers['preferred_bank_name']||"").trim();
+    const instr = (answers['payment_instruments']||"").trim();
+    if (loi === "Yes") return "Request LOI/ICPO on letterhead → allocate supply → issue SCO in 24–48h.";
+    if (!instr) return "Confirm payment instrument (LC/SBLC/DLC/TT).";
+    if (!bank) return "Confirm issuing bank + location for compliance.";
+    return "Clarify what’s blocking LOI/ICPO readiness; offer LOI template + requirements.";
+  } else {
+    const insp = (answers['inspection']||"").trim();
+    const pay = (answers['payment_terms']||"").trim();
+    if (insp === "No") return "High risk: require third-party verification or deprioritize.";
+    if (!pay) return "Confirm seller payment terms and PG options.";
+    return "Request docs (certs/COA), confirm capacity/MOQ, then shortlist for allocation.";
+  }
+}
+function updateAll() {
+  const mode = document.getElementById('mode').value;
+  const score = mode === "buyer" ? scoreBuyer() : scoreSeller();
+  document.getElementById('score').textContent = score;
+  document.getElementById('risk').textContent = riskFromScore(score);
+  document.getElementById('nextBest').textContent = nextBest();
+}
+function renderCollected() {
+  const qs = getQuestions();
+  const lines = qs.map(q => {
+    const v = (answers[q.id]||"").toString().trim();
+    if (!v) return null;
+    return `${q.label}: ${v}`;
+  }).filter(Boolean);
+  document.getElementById('collected').textContent = lines.length ? lines.join("\n") : "No responses captured yet.";
+}
+function buildQuickBtns() {
+  const mode = document.getElementById('mode').value;
+  const container = document.getElementById('quickBtns');
+  container.innerHTML = "";
+  const buyerBtns = [
+    ["Buyer asks price first","Pricing depends on structure and instrument. Where does pricing need to land on your side for this to move forward?"],
+    ["Avoids naming bank","Understood. For compliance we do need the issuing bank and location. Which bank would be issuing the instrument on your side?"],
+    ["Vague volume / 'unlimited'","What volume do you typically move in a normal cycle for this product?"],
+    ["Wants SCO before LOI","We can’t issue SCO without confirmed buyer intent. Once LOI/ICPO is in place, we can proceed. How soon can you issue LOI/ICPO?"],
+    ["Green light (advance)","Great—next step is LOI on letterhead. Once received, we’ll issue SCO in 24–48 hours. I’ll email the LOI instructions now."]
+  ];
+  const sellerBtns = [
+    ["Seller wants advance payment","Understood. Our standard is instrument-backed performance. Are you open to LC/SBLC with performance guarantee or escrow structure?"],
+    ["Seller refuses inspection","To protect both sides we require verification. Would you accept third-party inspection (SGS/BV) or factory video + documentation pack?"],
+    ["Seller claims direct factory","Great. Can you support that with registration docs, production photos/video, and recent export references?"],
+    ["Too-good-to-be-true pricing","Understood. What’s the basis for that pricing—origin, specs, and allocation terms? We’ll need matching documentation to proceed."],
+    ["Green light (advance)","Great—next step is documentation pack (certs/COA), capacity/MOQ confirmation, and payment term agreement so we can shortlist you for allocation."]
+  ];
+  const btns = mode === "buyer" ? buyerBtns : sellerBtns;
+  btns.forEach(([label,text])=>{
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = ()=>{ document.getElementById('scriptOut').value = text; };
+    container.appendChild(b);
+  });
+}
+function start() { idx = 0; answers = {}; renderQ(); updateAll(); }
+function next() {
+  const q = currentQ(); if (!q) return;
+  const v = (answers[q.id]||"").toString().trim();
+  if (q.required && !v) { alert("This question is required. Capture a response (or type 'N/A' if appropriate)."); return; }
+  const qs = getQuestions();
+  if (idx < qs.length - 1) idx += 1;
+  renderQ(); updateAll();
+}
+function back() { if (idx > 0) idx -= 1; renderQ(); updateAll(); }
+function finish() { idx = -1; renderQ(); updateAll(); }
+
+function getLog() { return JSON.parse(localStorage.getItem('dcc_wizard_log') || "[]"); }
+function setLog(arr) { localStorage.setItem('dcc_wizard_log', JSON.stringify(arr)); }
+function renderLog() {
+  const logDiv = document.getElementById('log');
+  const arr = getLog();
+  if (!arr.length) { logDiv.textContent = "No saved entries yet."; return; }
+  logDiv.textContent = arr.slice().reverse().map(x =>
+    `[${x.ts}] ${x.mode.toUpperCase()} | ${x.dealName||"—"} | Score: ${x.score} | Risk: ${x.risk}\n---`
+  ).join("\n");
+}
+function saveEntry() {
+  const mode = document.getElementById('mode').value;
+  const score = mode === "buyer" ? scoreBuyer() : scoreSeller();
+  const entry = { ts: new Date().toISOString(), mode, dealName: document.getElementById('dealName').value.trim(),
+                  score, risk: riskFromScore(score), answers, notes: document.getElementById('notes').value.trim() };
+  const arr = getLog(); arr.push(entry); setLog(arr); renderLog(); alert("Saved.");
+}
+function exportCSV() {
+  const arr = getLog();
+  if (!arr.length) { alert("No entries to export."); return; }
+  const flat = arr.map(e => {
+    const row = { ts:e.ts, mode:e.mode, dealName:e.dealName, score:e.score, risk:e.risk, notes:e.notes };
+    Object.keys(e.answers||{}).forEach(k => row[k] = e.answers[k]);
+    return row;
+  });
+  const headers = Array.from(new Set(flat.flatMap(o => Object.keys(o))));
+  const esc = v => `"${String(v ?? "").replaceAll('"','""')}"`;
+  const lines = [headers.join(",")].concat(flat.map(o => headers.map(h => esc(o[h])).join(",")));
+  const blob = new Blob([lines.join("\n")], {type:"text/csv"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = "dcc_wizard_log.csv"; a.click();
+  URL.revokeObjectURL(url);
+}
+function wipeLog() { if (!confirm("Wipe saved log?")) return; localStorage.removeItem('dcc_wizard_log'); renderLog(); }
+
+document.getElementById('startBtn').onclick = ()=>{ start(); };
+document.getElementById('nextBtn').onclick = ()=>{ next(); };
+document.getElementById('backBtn').onclick = ()=>{ back(); };
+document.getElementById('finishBtn').onclick = ()=>{ finish(); };
+document.getElementById('saveBtn').onclick = ()=>{ saveEntry(); };
+document.getElementById('exportBtn').onclick = ()=>{ exportCSV(); };
+document.getElementById('wipeBtn').onclick = ()=>{ wipeLog(); };
+document.getElementById('mode').addEventListener('change', ()=>{ idx = -1; answers = {}; renderQ(); updateAll(); });
+
+document.getElementById('copyBtn').onclick = async ()=>{
+  const t = document.getElementById('scriptOut').value;
+  if (!t) return;
+  await navigator.clipboard.writeText(t);
+  alert("Copied.");
+};
+document.getElementById('clearBtn').onclick = ()=>{ document.getElementById('scriptOut').value=""; };
+
+renderQ(); updateAll(); buildQuickBtns(); renderLog();
+</script>
+</body>
+</html>
